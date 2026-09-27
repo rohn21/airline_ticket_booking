@@ -62,6 +62,7 @@ class Notification(BaseModel):
         indexes = [
             models.Index(fields=["user", "status"]),
             models.Index(fields=["reference_type", "reference_id"]),
+            models.Index(fields=["status"]),
         ]
 
     def __str__(self):

@@ -98,6 +98,7 @@ class Booking(BaseModel):
             models.Index(fields=["payment_status"]),
             models.Index(fields=["flight"]),
             models.Index(fields=["user"]),
+            models.Index(fields=["user", "booking_status"]),
         ]
 
     def __str__(self):
@@ -226,3 +227,4 @@ class BookingAudit(BaseModel):
 
     def __str__(self):
         return f"{self.booking.pnr} - {self.action}"
+    

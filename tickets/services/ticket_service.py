@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 class TicketService:
     @staticmethod
-    def generate_and_save(booking_id: str) -> str:
+    def generate_and_save(booking_id: str, force_regenerate: bool = False) -> str:
         """
         Builds ticket PDF for the booking, saves it to media/tickets/{pnr}.pdf,
         updates Booking.ticket_url, and returns the relative media URL.
@@ -25,6 +25,14 @@ class TicketService:
         except Booking.DoesNotExist:
             logger.error("Booking %s not found for ticket generation.", booking_id)
             raise ValueError(f"Booking {booking_id} not found")
+
+        relative_path = f"tickets/ticket_{booking.pnr}.pdf"
+        full_path = os.path.join(settings.MEDIA_ROOT, relative_path)
+
+        # Pre-check: if ticket is already generated and present on disk, return existing media URL
+        if booking.ticket_url and os.path.exists(full_path) and not force_regenerate:
+            logger.info("Using cached ticket PDF for booking %s at %s", booking.pnr, booking.ticket_url)
+            return booking.ticket_url
 
         passengers_data = []
         for p in booking.passengers.all():

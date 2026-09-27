@@ -95,7 +95,10 @@ class Flight(BaseModel):
 
     class Meta:
         unique_together = ("airline", "flight_number", "departure_time")
-        indexes = [models.Index(fields=["departure_time", "status"])]
+        indexes = [
+            models.Index(fields=["departure_time", "status"]),
+            models.Index(fields=["flight_number"]),
+        ]
 
     def __str__(self):
         return f"{self.airline.code} {self.flight_number} ({self.route})"

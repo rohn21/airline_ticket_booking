@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import viewsets, permissions, status, filters
 from rest_framework.decorators import action
@@ -32,11 +33,12 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=["post"], url_path="read-all")
     def mark_all_as_read(self, request):
         now = timezone.now()
-        count = self.get_queryset().filter(read_at__isnull=True).update(
-            read_at=now,
-            status=NotificationStatus.READ,
-            updated_at=now,
-        )
+        with transaction.atomic():
+            count = self.get_queryset().filter(read_at__isnull=True).update(
+                read_at=now,
+                status=NotificationStatus.READ,
+                updated_at=now,
+            )
         return Response({"detail": f"Marked {count} notifications as read."}, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="unread-count")

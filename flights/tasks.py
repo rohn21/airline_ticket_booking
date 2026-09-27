@@ -90,8 +90,21 @@ def create_flight_audit_log(self, flight_id, event_name, meta=None):
 
 @shared_task(bind=True, autoretry_for=(Exception,), retry_backoff=True, max_retries=3)
 def bulk_refresh_flights(self, flight_ids):
-    logger.info("bulk_refresh_flights for flight_ids=%s", flight_ids)
+    logger.info("bulk_refresh_flights for %d flights", len(flight_ids))
     warm_flight_list_cache.delay()
-    for flight_id in flight_ids:
-        warm_flight_detail_cache.delay(flight_id)
+
+    from flights.models import Flight
+    from flights.serializers import FlightReadSerializer
+
+    # Optimize: Single-query batch fetch across all flight IDs to avoid N roundtrips
+    flights = (
+        Flight.objects.filter(id__in=flight_ids, is_deleted=False)
+        .select_related("airline", "route__origin", "route__destination", "aircraft")
+        .prefetch_related("fare_rules")
+    )
+    for flight in flights:
+        data = FlightReadSerializer(flight).data
+        cache_key = FLIGHT_DETAIL_CACHE_KEY.format(flight_id=str(flight.id))
+        cache.set(cache_key, json.dumps(data, cls=DjangoJSONEncoder), CACHE_TTL)
+
     return {"flight_ids": flight_ids, "status": "bulk_refreshed"}

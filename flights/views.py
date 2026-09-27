@@ -1,8 +1,9 @@
+import json
+from django.core.cache import cache
 from django.db import transaction
 from rest_framework import permissions, status, viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.decorators import action
 from django_filters import rest_framework as dj_filters
 from flights.models import Airport, Airline, Aircraft, Route, Flight, FareClass, FareRule
 from flights.serializers import (
@@ -350,7 +351,8 @@ class FlightViewSet(viewsets.ModelViewSet):
         "airline", "route__origin", "route__destination", "aircraft"
     ).prefetch_related("fare_rules").order_by("-id")
     permission_classes = [permissions.AllowAny]
-    filter_backends = [filters.SearchFilter]
+    filter_backends = [filters.SearchFilter, dj_filters.DjangoFilterBackend]
+    filterset_class = FlightFilter
     search_fields = [
         "flight_number",
         "status",
@@ -372,8 +374,8 @@ class FlightViewSet(viewsets.ModelViewSet):
         return FlightWriteSerializer
 
     def list(self, request, *args, **kwargs):
-        # Bypass cache when search is active — always fresh results
-        if request.query_params.get("search"):
+        # Bypass cache when search, filter, or pagination params are active — always fresh results
+        if request.query_params:
             return super().list(request, *args, **kwargs)
 
         cached = cache.get(FLIGHT_LIST_CACHE_KEY)

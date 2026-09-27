@@ -1,3 +1,5 @@
+import os
+from django.conf import settings
 from django.http import HttpResponse
 from rest_framework import views, permissions, status
 from rest_framework.response import Response
@@ -24,38 +26,21 @@ class TicketDownloadView(views.APIView):
         if not request.user.is_staff and booking.user != request.user:
             return Response({"detail": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
 
-        try:
-            media_url = TicketService.generate_and_save(str(booking.id))
-        except Exception as e:
-            return Response({"detail": f"Failed to generate ticket: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        relative_path = f"tickets/ticket_{booking.pnr}.pdf"
+        full_path = os.path.join(settings.MEDIA_ROOT, relative_path)
 
-        context = {
-            "pnr": booking.pnr,
-            "airline_name": booking.flight.airline.name,
-            "airline_code": booking.flight.airline.code,
-            "flight_number": booking.flight.flight_number,
-            "origin": f"{booking.flight.route.origin.code} ({booking.flight.route.origin.city})",
-            "destination": f"{booking.flight.route.destination.code} ({booking.flight.route.destination.city})",
-            "departure_time": booking.flight.departure_time.strftime("%d %b %Y, %H:%M"),
-            "arrival_time": booking.flight.arrival_time.strftime("%d %b %Y, %H:%M"),
-            "gate": booking.flight.gate or "TBD",
-            "terminal": booking.flight.terminal or "TBD",
-            "fare_class": booking.fare_rule.fare_class.name,
-            "passengers": [
-                {
-                    "name": f"{p.first_name} {p.last_name}",
-                    "seat": p.seat_number or "Unassigned",
-                    "type": p.get_passenger_type_display(),
-                }
-                for p in booking.passengers.all()
-            ],
-            "total_amount": str(booking.total_amount),
-            "currency": booking.currency,
-            "status": booking.get_booking_status_display(),
-        }
+        # Check if pre-generated ticket already exists on disk
+        if not (booking.ticket_url and os.path.exists(full_path)):
+            try:
+                TicketService.generate_and_save(str(booking.id))
+            except Exception as e:
+                return Response({"detail": f"Failed to generate ticket: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        from tickets.services.pdf_service import PDFService
-        pdf_bytes = PDFService.generate_ticket_pdf(context)
+        if os.path.exists(full_path):
+            with open(full_path, "rb") as f:
+                pdf_bytes = f.read()
+        else:
+            return Response({"detail": "Ticket file not found."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="ticket_{booking.pnr}.pdf"'

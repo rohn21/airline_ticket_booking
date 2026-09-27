@@ -118,7 +118,6 @@ class BookingViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             booking = serializer.save()
 
-        booking = _fetch_booking_for_response(booking.id)
         return Response(
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
@@ -137,7 +136,6 @@ class BookingViewSet(viewsets.ModelViewSet):
                 lambda flight_id=booking.flight_id: refresh_flight_cache.delay(flight_id)
             )
 
-        booking = _fetch_booking_for_response(booking.id)
         return Response(
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
@@ -162,7 +160,6 @@ class BookingViewSet(viewsets.ModelViewSet):
                 lambda flight_id=booking.flight_id: refresh_flight_cache.delay(flight_id)
             )
 
-        booking = _fetch_booking_for_response(booking.id)
         return Response(
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
