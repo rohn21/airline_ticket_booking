@@ -47,21 +47,7 @@ def _fetch_booking_for_response(booking_id):
 
 
 class BookingViewSet(viewsets.ModelViewSet):
-    queryset = (
-        Booking.objects
-        .filter(is_deleted=False)
-        .select_related(
-            "user",
-            "flight",
-            "flight__route__origin",
-            "flight__route__destination",
-            "flight__airline",
-            "flight__aircraft",
-            "fare_rule",
-        )
-        .prefetch_related("passengers", "seat_assignments", "audits")
-    )
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.IsAuthenticated]
     filter_backends = [filters.SearchFilter]
     search_fields = [
         "pnr",
@@ -73,6 +59,29 @@ class BookingViewSet(viewsets.ModelViewSet):
     ]
 
     serializer_class = BookingReadSerializer
+
+    def get_queryset(self):
+        user = getattr(self.request, "user", None)
+        if not user or not user.is_authenticated:
+            return Booking.objects.none()
+
+        qs = (
+            Booking.objects
+            .filter(is_deleted=False)
+            .select_related(
+                "user",
+                "flight",
+                "flight__route__origin",
+                "flight__route__destination",
+                "flight__airline",
+                "flight__aircraft",
+                "fare_rule",
+            )
+            .prefetch_related("passengers", "seat_assignments", "audits")
+        )
+        if user.is_staff:
+            return qs
+        return qs.filter(user=user)
 
     def get_serializer_class(self):
         if self.action == "create":

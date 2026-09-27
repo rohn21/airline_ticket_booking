@@ -177,3 +177,139 @@ class BookingViewTests(BaseTestCase):
             max_ms=450.0,
             func=create_func,
         )
+
+    def test_unauthenticated_cannot_list_bookings(self):
+        """B-V-17 (Sec): Unauthenticated GET /api/v1/bookings/ returns 401 Unauthorized."""
+        self.client.force_authenticate(user=None)
+        response = self.client.get("/api/v1/bookings/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_unauthenticated_cannot_create_booking(self):
+        """B-V-18 (Sec): Unauthenticated POST /api/v1/bookings/ returns 401 Unauthorized."""
+        self.client.force_authenticate(user=None)
+        payload = {
+            "flight_id": str(self.flight.id),
+            "fare_rule_id": str(self.fare_rule.id),
+            "contact_email": "anon@example.com",
+            "contact_phone": "+919876543210",
+            "passengers": [
+                {
+                    "passenger_type": "adult",
+                    "gender": "male",
+                    "first_name": "Test",
+                    "last_name": "User",
+                    "date_of_birth": "1990-01-01",
+                    "seat_number": "1A",
+                }
+            ],
+        }
+        response = self.client.post("/api/v1/bookings/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_unauthenticated_cannot_retrieve_or_act_on_booking(self):
+        """B-V-19 (Sec): Unauthenticated requests to detail/action endpoints return 401."""
+        booking, _ = self.create_booking(user=self.user, flight_stack=self.stack)
+        self.client.force_authenticate(user=None)
+
+        res_get = self.client.get(f"/api/v1/bookings/{booking.id}/")
+        self.assertEqual(res_get.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        res_cancel = self.client.post(f"/api/v1/bookings/{booking.id}/cancel/", {"reason": "test"}, format="json")
+        self.assertEqual(res_cancel.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        res_confirm = self.client.post(f"/api/v1/bookings/{booking.id}/confirm/", {}, format="json")
+        self.assertEqual(res_confirm.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_user_isolation_list_and_search(self):
+        """B-V-20 (Privacy): Regular user only sees their own bookings, not other users' bookings."""
+        other_user = self.create_user(email="other_user@example.com")
+        my_booking, _ = self.create_booking(user=self.user, flight_stack=self.stack)
+        other_booking, _ = self.create_booking(user=other_user, flight_stack=self.stack)
+
+        # List should only include my_booking
+        response = self.client.get("/api/v1/bookings/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data.get("results", response.data)
+        booking_ids = [b["id"] for b in results]
+        self.assertIn(str(my_booking.id), booking_ids)
+        self.assertNotIn(str(other_booking.id), booking_ids)
+
+        # Searching for other user's PNR returns empty results
+        search_res = self.client.get(f"/api/v1/bookings/?search={other_booking.pnr}")
+        self.assertEqual(search_res.status_code, status.HTTP_200_OK)
+        search_results = search_res.data.get("results", search_res.data)
+        self.assertEqual(len(search_results), 0)
+
+    def test_user_isolation_cannot_retrieve_or_modify_other_user_booking(self):
+        """B-V-21 (Privacy): Regular user cannot retrieve, update, cancel or confirm other users' bookings."""
+        other_user = self.create_user(email="victim@example.com")
+        other_booking, _ = self.create_booking(user=other_user, flight_stack=self.stack, status=BookingStatus.HELD)
+
+        # Retrieve -> 404
+        res_get = self.client.get(f"/api/v1/bookings/{other_booking.id}/")
+        self.assertEqual(res_get.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Patch -> 404
+        res_patch = self.client.patch(
+            f"/api/v1/bookings/{other_booking.id}/",
+            {"contact_email": "attacker@example.com"},
+            format="json",
+        )
+        self.assertEqual(res_patch.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Cancel -> 404
+        res_cancel = self.client.post(
+            f"/api/v1/bookings/{other_booking.id}/cancel/",
+            {"reason": "malicious"},
+            format="json",
+        )
+        self.assertEqual(res_cancel.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Confirm -> 404
+        res_confirm = self.client.post(
+            f"/api/v1/bookings/{other_booking.id}/confirm/",
+            {},
+            format="json",
+        )
+        self.assertEqual(res_confirm.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_staff_user_can_access_all_bookings(self):
+        """B-V-22 (Admin): Staff users have access to all bookings across users."""
+        staff_user = self.create_user(email="staff@airline.com", is_staff=True)
+        other_user = self.create_user(email="traveler2@example.com")
+        b1, _ = self.create_booking(user=self.user, flight_stack=self.stack)
+        b2, _ = self.create_booking(user=other_user, flight_stack=self.stack)
+
+        self.client.force_authenticate(user=staff_user)
+
+        # Staff can list all bookings
+        response = self.client.get("/api/v1/bookings/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data.get("results", response.data)
+        booking_ids = [b["id"] for b in results]
+        self.assertIn(str(b1.id), booking_ids)
+        self.assertIn(str(b2.id), booking_ids)
+
+        # Staff can retrieve any booking
+        res_b2 = self.client.get(f"/api/v1/bookings/{b2.id}/")
+        self.assertEqual(res_b2.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_b2.data["id"], str(b2.id))
+
+    def test_guest_booking_hidden_from_regular_users_visible_to_staff(self):
+        """B-V-23 (Privacy): Unassigned/guest bookings (user=None) are hidden from regular users but visible to staff."""
+        guest_booking, _ = self.create_booking(user=None, flight_stack=self.stack)
+
+        # Regular user cannot see guest booking
+        res_list = self.client.get("/api/v1/bookings/")
+        self.assertEqual(res_list.status_code, status.HTTP_200_OK)
+        results = res_list.data.get("results", res_list.data)
+        self.assertNotIn(str(guest_booking.id), [b["id"] for b in results])
+
+        res_detail = self.client.get(f"/api/v1/bookings/{guest_booking.id}/")
+        self.assertEqual(res_detail.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Staff user can see guest booking
+        staff_user = self.create_user(email="supervisor@airline.com", is_staff=True)
+        self.client.force_authenticate(user=staff_user)
+        res_staff = self.client.get(f"/api/v1/bookings/{guest_booking.id}/")
+        self.assertEqual(res_staff.status_code, status.HTTP_200_OK)
