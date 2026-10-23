@@ -313,3 +313,83 @@ class BookingViewTests(BaseTestCase):
         self.client.force_authenticate(user=staff_user)
         res_staff = self.client.get(f"/api/v1/bookings/{guest_booking.id}/")
         self.assertEqual(res_staff.status_code, status.HTTP_200_OK)
+
+    def test_guest_lookup_success_get_and_post(self):
+        """B-V-24 (Guest): Unauthenticated passenger can lookup booking via PNR + email (GET and POST)."""
+        guest_booking, _ = self.create_booking(user=None, flight_stack=self.stack)
+        guest_email = guest_booking.contact_email
+        guest_pnr = guest_booking.pnr
+
+        self.client.force_authenticate(user=None)
+
+        # GET lookup
+        res_get = self.client.get(f"/api/v1/bookings/lookup/?pnr={guest_pnr}&email={guest_email}")
+        self.assertEqual(res_get.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_get.data["pnr"], guest_pnr)
+        self.assertEqual(res_get.data["contact_email"], guest_email)
+
+        # POST lookup
+        res_post = self.client.post("/api/v1/bookings/lookup/", {"pnr": guest_pnr, "email": guest_email}, format="json")
+        self.assertEqual(res_post.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_post.data["pnr"], guest_pnr)
+
+    def test_guest_lookup_missing_or_invalid_params(self):
+        """B-V-25 (Guest): Missing parameters return 400; mismatched PNR/email return 404."""
+        guest_booking, _ = self.create_booking(user=None, flight_stack=self.stack)
+
+        self.client.force_authenticate(user=None)
+
+        # Missing email -> 400
+        res_no_email = self.client.get(f"/api/v1/bookings/lookup/?pnr={guest_booking.pnr}")
+        self.assertEqual(res_no_email.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Missing PNR -> 400
+        res_no_pnr = self.client.get(f"/api/v1/bookings/lookup/?email={guest_booking.contact_email}")
+        self.assertEqual(res_no_pnr.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Mismatched email -> 404
+        res_mismatch = self.client.get(f"/api/v1/bookings/lookup/?pnr={guest_booking.pnr}&email=wrong@example.com")
+        self.assertEqual(res_mismatch.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Invalid PNR -> 404
+        res_bad_pnr = self.client.get(f"/api/v1/bookings/lookup/?pnr=NONEXIST&email={guest_booking.contact_email}")
+        self.assertEqual(res_bad_pnr.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_guest_lookup_ticket_download(self):
+        """B-V-26 (Guest): Guest can download ticket PDF for confirmed booking; blocked on unconfirmed."""
+        guest_booking, _ = self.create_booking(
+            user=None,
+            flight_stack=self.stack,
+            status=BookingStatus.CONFIRMED,
+            payment_status=PaymentStatus.SUCCESS,
+        )
+
+        self.client.force_authenticate(user=None)
+
+        # Confirmed booking -> 200 PDF
+        res_ticket = self.client.get(f"/api/v1/bookings/lookup/ticket/?pnr={guest_booking.pnr}&email={guest_booking.contact_email}")
+        self.assertEqual(res_ticket.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_ticket["Content-Type"], "application/pdf")
+
+        # Held/unconfirmed booking -> 400
+        held_booking, _ = self.create_booking(user=None, flight_stack=self.stack, status=BookingStatus.HELD)
+        res_held = self.client.get(f"/api/v1/bookings/lookup/ticket/?pnr={held_booking.pnr}&email={held_booking.contact_email}")
+        self.assertEqual(res_held.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("flights.tasks.refresh_flight_cache.delay")
+    def test_guest_lookup_cancel(self, mock_cache):
+        """B-V-27 (Guest): Guest can cancel held booking via PNR + email."""
+        guest_booking, _ = self.create_booking(user=None, flight_stack=self.stack, status=BookingStatus.HELD)
+
+        self.client.force_authenticate(user=None)
+
+        payload = {
+            "pnr": guest_booking.pnr,
+            "email": guest_booking.contact_email,
+            "reason": "Guest personal change of plan",
+        }
+        res_cancel = self.client.post("/api/v1/bookings/lookup/cancel/", payload, format="json")
+        self.assertEqual(res_cancel.status_code, status.HTTP_200_OK)
+        guest_booking.refresh_from_db()
+        self.assertEqual(guest_booking.booking_status, BookingStatus.CANCELLED)
+

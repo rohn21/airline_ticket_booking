@@ -173,3 +173,157 @@ class BookingViewSet(viewsets.ModelViewSet):
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=False, methods=["get", "post"], url_path="lookup", permission_classes=[permissions.AllowAny])
+    def lookup(self, request):
+        """
+        Public endpoint for guest and authenticated travelers to lookup a booking
+        using their unique PNR and contact email without requiring account login.
+        """
+        if request.method == "POST":
+            pnr = request.data.get("pnr")
+            email = request.data.get("email") or request.data.get("contact_email")
+        else:
+            pnr = request.query_params.get("pnr")
+            email = request.query_params.get("email") or request.query_params.get("contact_email")
+
+        if not pnr or not email:
+            return Response(
+                {"detail": "Both PNR and email are required for booking lookup."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        booking = (
+            Booking.objects
+            .filter(is_deleted=False, pnr__iexact=str(pnr).strip(), contact_email__iexact=str(email).strip())
+            .select_related(
+                "user",
+                "flight",
+                "flight__route__origin",
+                "flight__route__destination",
+                "flight__airline",
+                "flight__aircraft",
+                "fare_rule",
+            )
+            .prefetch_related("passengers", "seat_assignments", "audits")
+            .first()
+        )
+
+        if not booking:
+            return Response(
+                {"detail": "No booking found matching the provided PNR and email."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(
+            BookingReadSerializer(booking, context=self.get_serializer_context()).data,
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=["get"], url_path="lookup/ticket", permission_classes=[permissions.AllowAny])
+    def lookup_ticket(self, request):
+        """
+        Public endpoint for guest passengers to download their ticket PDF
+        by providing matching PNR and contact email.
+        """
+        import os
+        from django.conf import settings
+        from django.http import HttpResponse
+        from bookings.models import BookingStatus
+        from tickets.services.ticket_service import TicketService
+
+        pnr = request.query_params.get("pnr")
+        email = request.query_params.get("email") or request.query_params.get("contact_email")
+
+        if not pnr or not email:
+            return Response(
+                {"detail": "Both PNR and email are required to download ticket."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        booking = Booking.objects.filter(
+            is_deleted=False,
+            pnr__iexact=str(pnr).strip(),
+            contact_email__iexact=str(email).strip(),
+        ).first()
+
+        if not booking:
+            return Response(
+                {"detail": "No booking found matching the provided PNR and email."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if booking.booking_status not in [BookingStatus.CONFIRMED, BookingStatus.TICKETED]:
+            return Response(
+                {"detail": f"Ticket is only available for confirmed or ticketed bookings (current status: {booking.booking_status})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        relative_path = f"tickets/ticket_{booking.pnr}.pdf"
+        full_path = os.path.join(settings.MEDIA_ROOT, relative_path)
+
+        if not (booking.ticket_url and os.path.exists(full_path)):
+            try:
+                TicketService.generate_and_save(str(booking.id))
+                booking.refresh_from_db(fields=["ticket_url"])
+                full_path = os.path.join(settings.MEDIA_ROOT, booking.ticket_url.lstrip("/media/"))
+            except Exception as e:
+                return Response(
+                    {"detail": f"Failed to generate ticket: {str(e)}"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        if os.path.exists(full_path):
+            with open(full_path, "rb") as f:
+                pdf_bytes = f.read()
+        else:
+            return Response(
+                {"detail": "Ticket file not found."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="ticket_{booking.pnr}.pdf"'
+        return response
+
+    @action(detail=False, methods=["post"], url_path="lookup/cancel", permission_classes=[permissions.AllowAny])
+    def lookup_cancel(self, request):
+        """
+        Public endpoint for guest passengers to cancel their booking
+        by providing matching PNR and contact email.
+        """
+        pnr = request.data.get("pnr")
+        email = request.data.get("email") or request.data.get("contact_email")
+        reason = request.data.get("reason", "Cancelled by guest")
+
+        if not pnr or not email:
+            return Response(
+                {"detail": "Both PNR and email are required to cancel booking."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        booking = Booking.objects.filter(
+            is_deleted=False,
+            pnr__iexact=str(pnr).strip(),
+            contact_email__iexact=str(email).strip(),
+        ).first()
+
+        if not booking:
+            return Response(
+                {"detail": "No booking found matching the provided PNR and email."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = BookingCancelSerializer(booking, data={"reason": reason}, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+
+        with transaction.atomic():
+            booking = serializer.save()
+            transaction.on_commit(
+                lambda flight_id=booking.flight_id: refresh_flight_cache.delay(flight_id)
+            )
+
+        return Response(
+            BookingReadSerializer(booking, context=self.get_serializer_context()).data,
+            status=status.HTTP_200_OK,
+        )
