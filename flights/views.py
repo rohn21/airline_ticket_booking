@@ -25,6 +25,7 @@ from flights.tasks import (
     warm_flight_list_cache,
     warm_flight_detail_cache,
 )
+from flights.permissions import IsAdminUserOrReadOnly
 
 FLIGHT_LIST_CACHE_KEY  = "flights:list:all"
 FLIGHT_DETAIL_CACHE_KEY = "flights:detail:{flight_id}"
@@ -33,7 +34,7 @@ FLIGHT_DETAIL_CACHE_KEY = "flights:detail:{flight_id}"
 class AirportViewSet(viewsets.ModelViewSet):
     queryset = Airport.objects.filter(is_deleted=False)
     serializer_class = AirportSerializer
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ["name", "code", "city", "country"]
 
@@ -82,7 +83,7 @@ class AirportViewSet(viewsets.ModelViewSet):
 class AirlineViewSet(viewsets.ModelViewSet):
     queryset = Airline.objects.filter(is_deleted=False)
     serializer_class = AirlineSerializer
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ["name", "code", "country"]
 
@@ -130,7 +131,7 @@ class AirlineViewSet(viewsets.ModelViewSet):
 class AircraftViewSet(viewsets.ModelViewSet):
     queryset = Aircraft.objects.filter(is_deleted=False)
     serializer_class = AircraftSerializer
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ["model", "registration"]
 
@@ -178,7 +179,7 @@ class AircraftViewSet(viewsets.ModelViewSet):
 class RouteViewSet(viewsets.ModelViewSet):
     queryset = Route.objects.filter(is_deleted=False).select_related("origin", "destination")
     serializer_class = RouteSerializer
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = [
         "code",
@@ -249,7 +250,7 @@ class FlightFilter(dj_filters.FilterSet):
 class FareClassViewSet(viewsets.ModelViewSet):
     queryset = FareClass.objects.filter(is_deleted=False)
     serializer_class = FareClassSerializer
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ["code", "name"]
 
@@ -288,7 +289,7 @@ class FareClassViewSet(viewsets.ModelViewSet):
 
 class FareRuleViewSet(viewsets.ModelViewSet):
     queryset = FareRule.objects.filter(is_deleted=False).select_related("fare_class", "flight")
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ["currency", "fare_class__code", "fare_class__name", "flight__flight_number"]
 
@@ -350,7 +351,7 @@ class FlightViewSet(viewsets.ModelViewSet):
     queryset = Flight.objects.filter(is_deleted=False).select_related(
         "airline", "route__origin", "route__destination", "aircraft"
     ).prefetch_related("fare_rules").order_by("-id")
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminUserOrReadOnly]
     filter_backends = [filters.SearchFilter, dj_filters.DjangoFilterBackend]
     filterset_class = FlightFilter
     search_fields = [

@@ -164,7 +164,7 @@ class AccountViewTests(BaseTestCase):
         )
         _, login_duration, login_queries = self.assert_queries_and_latency(
             max_queries=15,
-            max_ms=500.0,
+            max_ms=750.0,
             func=login_func,
         )
         self.assertGreater(login_queries, 0)

@@ -14,6 +14,8 @@ class FlightViewTests(BaseTestCase):
     """
 
     def setUp(self):
+        self.admin_user = self.create_user(email="flightadmin@example.com", is_staff=True)
+        self.client.force_authenticate(user=self.admin_user)
         self.stack = self.create_flight_stack(
             origin_code="DEL",
             destination_code="BOM",
@@ -186,3 +188,33 @@ class FlightViewTests(BaseTestCase):
             max_ms=250.0,
             func=detail_func,
         )
+
+    def test_unauthenticated_user_can_read_flights(self):
+        """F-V-18 (Sec): Unauthenticated users can list, search, and view flights (read-only)."""
+        self.client.force_authenticate(user=None)
+        res_list = self.client.get("/api/v1/flights/")
+        self.assertEqual(res_list.status_code, status.HTTP_200_OK)
+
+        res_detail = self.client.get(f"/api/v1/flights/{self.flight.id}/")
+        self.assertEqual(res_detail.status_code, status.HTTP_200_OK)
+
+    def test_unauthenticated_user_cannot_write_flight_or_inventory(self):
+        """F-V-19 (Sec): Unauthenticated users are blocked from write operations (401)."""
+        self.client.force_authenticate(user=None)
+        res_create = self.client.post("/api/v1/airports/", {"code": "HYD", "name": "Hyderabad"}, format="json")
+        self.assertEqual(res_create.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        res_delete = self.client.delete(f"/api/v1/flights/{self.flight.id}/")
+        self.assertEqual(res_delete.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_regular_non_staff_user_cannot_write_flight_or_inventory(self):
+        """F-V-20 (Sec): Regular authenticated users (non-staff) are blocked from write operations (403)."""
+        regular_user = self.create_user(email="regularpassenger@example.com", is_staff=False)
+        self.client.force_authenticate(user=regular_user)
+
+        res_create = self.client.post("/api/v1/airports/", {"code": "HYD", "name": "Hyderabad"}, format="json")
+        self.assertEqual(res_create.status_code, status.HTTP_403_FORBIDDEN)
+
+        res_delete = self.client.delete(f"/api/v1/flights/{self.flight.id}/")
+        self.assertEqual(res_delete.status_code, status.HTTP_403_FORBIDDEN)
+

@@ -129,7 +129,8 @@ SIMPLE_JWT = {
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ['email*', 'password1*', 'password2*', 'first_name', 'last_name']
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
-# ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+# Email verification policy (defaults to "none" for dev/tests; set to "mandatory" via env in production)
+ACCOUNT_EMAIL_VERIFICATION = os.environ.get("ACCOUNT_EMAIL_VERIFICATION", "none")
 
 ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = os.environ.get(
     "EMAIL_CONFIRM_REDIRECT_URL", ""
@@ -139,17 +140,18 @@ ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = os.environ.get(
     "EMAIL_CONFIRM_REDIRECT_URL", "http://127.0.0.1:8000/api/auth/login/"
 )
 
-# Send actual email (using console/email backend)
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"  # for testing
-DEFAULT_FROM_EMAIL = "no-reply@yourdomain.com"
-# Django SMTP
-# EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-# EMAIL_HOST = "smtp.gmail.com"
-# EMAIL_PORT = 587
-# EMAIL_USE_TLS = True
-# EMAIL_HOST_USER = os.environ.get('FROM_EMAIL')
-# EMAIL_HOST_PASSWORD = os.environ.get('APP_PASSWORD')
-# DEFAULT_FROM_EMAIL = os.environ.get('FROM_EMAIL')
+# Email Configuration - Gmail SMTP (environment driven)
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", 587))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() in ("true", "1", "t")
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "False").lower() in ("true", "1", "t")
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER") or os.environ.get("FROM_EMAIL", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD") or os.environ.get("APP_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or os.environ.get("FROM_EMAIL", "no-reply@yourdomain.com")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
@@ -258,4 +260,12 @@ CACHES = {
         }
     }
 }
+
+CELERY_BEAT_SCHEDULE = {
+    "expire-unpaid-bookings-every-minute": {
+        "task": "bookings.tasks.expire_unpaid_bookings",
+        "schedule": 60.0,
+    },
+}
+
 
