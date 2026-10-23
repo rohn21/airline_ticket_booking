@@ -88,3 +88,40 @@ class BookingTaskTests(BaseTestCase):
                 action="booking_confirmed",
             ).exists()
         )
+
+    def test_expire_unpaid_bookings(self):
+        """B-T-05: expire_unpaid_bookings expires stale HELD bookings and releases seats."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from bookings.tasks import expire_unpaid_bookings
+
+        initial_seats = self.stack["flight"].seats_available
+        # Allocate 2 seats for this test
+        self.stack["flight"].allocate_seats(2)
+        self.assertEqual(self.stack["flight"].seats_available, initial_seats - 2)
+
+        stale_booking, _ = self.create_booking(
+            user=self.user,
+            flight_stack=self.stack,
+            passenger_count=2,
+            status=BookingStatus.HELD,
+        )
+        stale_booking.expires_at = timezone.now() - timedelta(minutes=5)
+        stale_booking.save(update_fields=["expires_at"])
+
+        res = expire_unpaid_bookings()
+        self.assertGreaterEqual(res["expired_count"], 1)
+
+        stale_booking.refresh_from_db()
+        self.assertEqual(stale_booking.booking_status, BookingStatus.EXPIRED)
+
+        self.stack["flight"].refresh_from_db()
+        self.assertEqual(self.stack["flight"].seats_available, initial_seats)
+
+        self.assertTrue(
+            BookingAudit.objects.filter(
+                booking=stale_booking,
+                action="booking_expired",
+            ).exists()
+        )
+

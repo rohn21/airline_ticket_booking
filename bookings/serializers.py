@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -220,6 +221,15 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         passenger_count = len(passengers_data)
         total_amount = Decimal(fare_rule.price) * passenger_count
 
+        # Atomic seat allocation with pessimistic row locking
+        locked_flight = Flight.objects.select_for_update().get(id=flight.id)
+        if not locked_flight.allocate_seats(passenger_count):
+            raise serializers.ValidationError({
+                "flight_id": "Not enough seats available on this flight."
+            })
+
+        expires_at = validated_data.pop("expires_at", None) or (timezone.now() + timedelta(minutes=15))
+
         booking = Booking.objects.create(
             user=request.user if request and request.user.is_authenticated else None,
             total_passengers=passenger_count,
@@ -227,6 +237,7 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             currency=fare_rule.currency,
             booking_status=BookingStatus.HELD,
             payment_status=PaymentStatus.PENDING,
+            expires_at=expires_at,
             **validated_data,
         )
 
@@ -314,14 +325,31 @@ class BookingCancelSerializer(serializers.Serializer):
 
         return attrs
 
+    @transaction.atomic
     def save(self, **kwargs):
         booking = self.instance
         request = self.context.get("request")
         reason = self.validated_data.get("reason")
 
+        # Atomic seat release with pessimistic row locking
+        try:
+            locked_flight = Flight.objects.select_for_update().get(id=booking.flight_id)
+            locked_flight.release_seats(booking.total_passengers)
+        except Flight.DoesNotExist:
+            pass
+
         booking.booking_status = BookingStatus.CANCELLED
         booking.cancelled_at = timezone.now()
         booking.save(update_fields=["booking_status", "updated_at", "cancelled_at"])
+
+        # If booking was paid, trigger refund flow
+        if booking.payment_status == PaymentStatus.SUCCESS:
+            try:
+                from payments.services import PaymentService
+                PaymentService.process_refund(booking, reason=reason or "Booking cancelled.")
+            except Exception:
+                pass
+
 
         actor_id = request.user.id if request and request.user.is_authenticated else None
         transaction.on_commit(lambda: create_booking_audit_log.delay(
@@ -363,6 +391,27 @@ class BookingConfirmSerializer(serializers.Serializer):
         booking.payment_status = PaymentStatus.SUCCESS
         booking.confirmed_at = timezone.now()
         booking.save(update_fields=["booking_status", "payment_status", "confirmed_at", "updated_at"])
+
+        # Ensure Payment record exists and is marked SUCCESS
+        try:
+            from payments.models import Payment, PaymentStatus as PStatus, PaymentProvider
+            payment = Payment.objects.filter(booking=booking).first()
+            if not payment:
+                Payment.objects.create(
+                    booking=booking,
+                    user=booking.user,
+                    amount=booking.total_amount,
+                    currency=booking.currency,
+                    provider=PaymentProvider.MOCK,
+                    status=PStatus.SUCCESS,
+                    payment_method=note or "direct",
+                    metadata={"confirmed_via": "booking_confirm_endpoint", "note": note or ""},
+                )
+            elif payment.status != PStatus.SUCCESS:
+                payment.status = PStatus.SUCCESS
+                payment.save(update_fields=["status", "updated_at"])
+        except Exception:
+            pass
 
         actor_id = request.user.id if request and request.user.is_authenticated else None
         transaction.on_commit(lambda: create_booking_audit_log.delay(

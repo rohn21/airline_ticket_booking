@@ -243,3 +243,64 @@ class BookingSerializerTests(BaseTestCase):
         self.assertEqual(confirmed.booking_status, BookingStatus.CONFIRMED)
         self.assertEqual(confirmed.payment_status, PaymentStatus.SUCCESS)
         self.assertIsNotNone(confirmed.confirmed_at)
+
+    @patch("bookings.tasks.create_booking_audit_log.delay")
+    def test_booking_create_allocates_flight_seats(self, mock_audit):
+        """B-SR-17: BookingCreateSerializer atomically allocates flight seats."""
+        initial_seats = self.flight.seats_available
+        payload = {
+            "flight_id": str(self.flight.id),
+            "fare_rule_id": str(self.fare_rule.id),
+            "contact_email": "passenger@example.com",
+            "contact_phone": "+919876543210",
+            "passengers": [
+                {
+                    "passenger_type": "adult",
+                    "gender": "female",
+                    "first_name": "Sara",
+                    "last_name": "Khan",
+                    "date_of_birth": "1994-08-20",
+                }
+            ],
+        }
+        serializer = BookingCreateSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        booking = serializer.save()
+
+        self.flight.refresh_from_db()
+        self.assertEqual(self.flight.seats_available, initial_seats - 1)
+        self.assertIsNotNone(booking.expires_at)
+
+    @patch("bookings.tasks.create_booking_audit_log.delay")
+    def test_booking_cancel_releases_flight_seats(self, mock_audit):
+        """B-SR-18: BookingCancelSerializer atomically releases flight seats."""
+        # First book a seat
+        payload = {
+            "flight_id": str(self.flight.id),
+            "fare_rule_id": str(self.fare_rule.id),
+            "contact_email": "passenger@example.com",
+            "contact_phone": "+919876543210",
+            "passengers": [
+                {
+                    "passenger_type": "adult",
+                    "gender": "male",
+                    "first_name": "Ali",
+                    "last_name": "Raza",
+                    "date_of_birth": "1991-03-12",
+                }
+            ],
+        }
+        create_serializer = BookingCreateSerializer(data=payload)
+        self.assertTrue(create_serializer.is_valid())
+        booking = create_serializer.save()
+
+        self.flight.refresh_from_db()
+        seats_after_booking = self.flight.seats_available
+
+        cancel_serializer = BookingCancelSerializer(instance=booking, data={"reason": "Customer request"})
+        self.assertTrue(cancel_serializer.is_valid())
+        cancel_serializer.save()
+
+        self.flight.refresh_from_db()
+        self.assertEqual(self.flight.seats_available, seats_after_booking + 1)
+

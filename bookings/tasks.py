@@ -98,3 +98,61 @@ def create_booking_audit_log(self, booking_id, action, note="", metadata=None, a
         actor_id=actor_id,
     )
     return {"booking_id": booking_id, "action": action}
+
+
+@shared_task(bind=True, autoretry_for=(Exception,), retry_backoff=True, max_retries=3)
+def expire_unpaid_bookings(self):
+    """
+    Find bookings in HELD status past expires_at, expire them,
+    release reserved seats back to flight inventory, and record audit log.
+    """
+    from django.utils import timezone
+    from django.db import transaction
+    from bookings.models import Booking, BookingStatus, BookingAudit
+    from flights.models import Flight
+    from flights.tasks import refresh_flight_cache
+
+    now = timezone.now()
+    stale_bookings = Booking.objects.filter(
+        booking_status=BookingStatus.HELD,
+        expires_at__isnull=False,
+        expires_at__lte=now,
+        is_deleted=False,
+    ).values_list("id", flat=True)
+
+    expired_count = 0
+    flight_ids_to_refresh = set()
+
+    for booking_id in stale_bookings:
+        with transaction.atomic():
+            try:
+                b = Booking.objects.select_for_update().get(id=booking_id)
+            except Booking.DoesNotExist:
+                continue
+
+            if b.booking_status != BookingStatus.HELD:
+                continue
+
+            try:
+                locked_flight = Flight.objects.select_for_update().get(id=b.flight_id)
+                locked_flight.release_seats(b.total_passengers)
+                flight_ids_to_refresh.add(locked_flight.id)
+            except Flight.DoesNotExist:
+                pass
+
+            b.booking_status = BookingStatus.EXPIRED
+            b.save(update_fields=["booking_status", "updated_at"])
+
+            BookingAudit.objects.create(
+                booking_id=b.id,
+                action="booking_expired",
+                note="Booking expired due to payment timeout.",
+                metadata={"expired_at": now.isoformat()},
+            )
+            expired_count += 1
+
+    for fid in flight_ids_to_refresh:
+        transaction.on_commit(lambda f_id=fid: refresh_flight_cache.delay(f_id))
+
+    logger.info("expire_unpaid_bookings processed %d expired bookings", expired_count)
+    return {"expired_count": expired_count}
