@@ -7,7 +7,7 @@ urlpatterns = [
     path("", include("bookings.urls")),
     path("", include("notifications.urls")),
     path("", include("tickets.urls")),
-    # path("", include("payments.urls")),
+    path("", include("payments.urls")),
 ]
 
 
