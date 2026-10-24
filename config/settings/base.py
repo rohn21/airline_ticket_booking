@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     'payments',
     'notifications',
     'operations',
+    'common',
 ]
 
 
@@ -75,7 +76,8 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PAGINATION_CLASS': 'common.pagination.StandardResultsSetPagination',
+    'EXCEPTION_HANDLER': 'common.exceptions.handler.custom_exception_handler',
     'PAGE_SIZE': 10,
 
     'DEFAULT_THROTTLE_CLASSES': [
@@ -154,6 +156,7 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or os.environ.get("FRO
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 MIDDLEWARE = [
+    'common.middleware.logging_middleware.RequestLoggingMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
