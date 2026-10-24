@@ -393,3 +393,119 @@ class BookingViewTests(BaseTestCase):
         guest_booking.refresh_from_db()
         self.assertEqual(guest_booking.booking_status, BookingStatus.CANCELLED)
 
+    def test_booking_check_in_success(self):
+        """B-V-28 (CheckIn): Confirmed booking allows passenger seat check-in."""
+        from bookings.models import SeatAssignment
+        booking, passengers = self.create_booking(
+            user=self.user,
+            flight_stack=self.stack,
+            status=BookingStatus.CONFIRMED,
+            payment_status=PaymentStatus.SUCCESS,
+        )
+        passenger = passengers[0]
+
+        payload = {
+            "seats": [
+                {"passenger_id": str(passenger.id), "seat_number": "12B"}
+            ]
+        }
+        res = self.client.post(f"/api/v1/bookings/{booking.id}/check-in/", payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        passenger.refresh_from_db()
+        self.assertEqual(passenger.seat_number, "12B")
+        self.assertTrue(SeatAssignment.objects.filter(booking=booking, passenger=passenger, seat_number="12B", is_confirmed=True).exists())
+
+    def test_booking_check_in_invalid_status(self):
+        """B-V-29 (CheckIn): Check-in is rejected on HELD or CANCELLED bookings."""
+        held_booking, passengers = self.create_booking(
+            user=self.user,
+            flight_stack=self.stack,
+            status=BookingStatus.HELD,
+        )
+        payload = {"seats": [{"passenger_id": str(passengers[0].id), "seat_number": "12B"}]}
+
+        res = self.client.post(f"/api/v1/bookings/{held_booking.id}/check-in/", payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_booking_check_in_seat_collision(self):
+        """B-V-30 (CheckIn): Cannot select an already occupied seat."""
+        from bookings.models import SeatAssignment
+        booking1, p1 = self.create_booking(user=self.user, flight_stack=self.stack, status=BookingStatus.CONFIRMED, payment_status=PaymentStatus.SUCCESS)
+        user2 = self.create_user(email="secondpassenger@example.com")
+        booking2, p2 = self.create_booking(user=user2, flight_stack=self.stack, status=BookingStatus.CONFIRMED, payment_status=PaymentStatus.SUCCESS)
+
+        # Passenger 1 takes 14A
+        SeatAssignment.objects.create(booking=booking1, passenger=p1[0], flight=self.flight, seat_number="14A", is_confirmed=True)
+
+        # Passenger 2 tries to take 14A
+        self.client.force_authenticate(user=user2)
+        payload = {"seats": [{"passenger_id": str(p2[0].id), "seat_number": "14A"}]}
+        res = self.client.post(f"/api/v1/bookings/{booking2.id}/check-in/", payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("already occupied", str(res.data))
+
+    def test_booking_change_seat_success(self):
+        """B-V-31 (CheckIn): Confirmed booking passenger can change assigned seat."""
+        from bookings.models import SeatAssignment
+        booking, passengers = self.create_booking(user=self.user, flight_stack=self.stack, status=BookingStatus.CONFIRMED, payment_status=PaymentStatus.SUCCESS)
+        passenger = passengers[0]
+
+        # Initial check-in at 10A
+        SeatAssignment.objects.create(booking=booking, passenger=passenger, flight=self.flight, seat_number="10A", is_confirmed=True)
+        passenger.seat_number = "10A"
+        passenger.save()
+
+        # Change seat to 16F
+        res_change = self.client.post(f"/api/v1/bookings/{booking.id}/change-seat/", {"passenger_id": str(passenger.id), "new_seat_number": "16F"}, format="json")
+        self.assertEqual(res_change.status_code, status.HTTP_200_OK)
+
+        passenger.refresh_from_db()
+        self.assertEqual(passenger.seat_number, "16F")
+        self.assertTrue(SeatAssignment.objects.filter(booking=booking, passenger=passenger, seat_number="16F").exists())
+        self.assertFalse(SeatAssignment.objects.filter(booking=booking, seat_number="10A").exists())
+
+    def test_guest_lookup_check_in(self):
+        """B-V-32 (CheckIn): Guest traveler can check in via public PNR + email lookup."""
+        from bookings.models import SeatAssignment
+        guest_booking, passengers = self.create_booking(
+            user=None,
+            flight_stack=self.stack,
+            status=BookingStatus.CONFIRMED,
+            payment_status=PaymentStatus.SUCCESS,
+        )
+        passenger = passengers[0]
+
+        self.client.force_authenticate(user=None)
+        payload = {
+            "pnr": guest_booking.pnr,
+            "email": guest_booking.contact_email,
+            "seats": [{"passenger_id": str(passenger.id), "seat_number": "20C"}],
+        }
+        res = self.client.post("/api/v1/bookings/lookup/check-in/", payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        passenger.refresh_from_db()
+        self.assertEqual(passenger.seat_number, "20C")
+        self.assertTrue(SeatAssignment.objects.filter(booking=guest_booking, seat_number="20C", is_confirmed=True).exists())
+
+    @patch("flights.tasks.refresh_flight_cache.delay")
+    def test_booking_confirm_and_cancel_manages_seat_assignments(self, mock_cache):
+        """B-V-33 (CheckIn): Confirming creates/confirms seat assignments; cancelling releases them."""
+        from bookings.models import SeatAssignment
+        booking, passengers = self.create_booking(user=self.user, flight_stack=self.stack, status=BookingStatus.HELD)
+        passenger = passengers[0]
+        passenger.seat_number = "05A"
+        passenger.save()
+
+        # Confirm booking -> auto-registers SeatAssignment
+        res_conf = self.client.post(f"/api/v1/bookings/{booking.id}/confirm/", {}, format="json")
+        self.assertEqual(res_conf.status_code, status.HTTP_200_OK)
+        self.assertTrue(SeatAssignment.objects.filter(booking=booking, passenger=passenger, seat_number="05A", is_confirmed=True).exists())
+
+        # Cancel booking -> deletes/releases SeatAssignment
+        res_cancel = self.client.post(f"/api/v1/bookings/{booking.id}/cancel/", {"reason": "Change plans"}, format="json")
+        self.assertEqual(res_cancel.status_code, status.HTTP_200_OK)
+        self.assertFalse(SeatAssignment.objects.filter(booking=booking).exists())
+
+

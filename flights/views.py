@@ -526,3 +526,68 @@ class FlightViewSet(viewsets.ModelViewSet):
 
         read_serializer = FlightReadSerializer(updated_instances, many=True)
         return Response(read_serializer.data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"], url_path="seat-map", permission_classes=[permissions.AllowAny])
+    def seat_map(self, request, pk=None):
+        """
+        Returns interactive aircraft seat map including cabin layout,
+        seat classifications (window/aisle/middle, business/economy),
+        and real-time seat availability.
+        """
+        from bookings.models import SeatAssignment
+
+        flight = self.get_object()
+        total_seats = flight.total_seats or (flight.aircraft.seat_capacity if flight.aircraft else 180) or 180
+        num_rows = max(1, (total_seats + 5) // 6)
+
+        occupied_seats = set(
+            SeatAssignment.objects.filter(flight=flight, is_confirmed=True).values_list("seat_number", flat=True)
+        )
+
+        seat_map = []
+        current_seat_count = 0
+
+        for r in range(1, num_rows + 1):
+            cabin_class = "Business" if r <= 4 else "Economy"
+            row_seats = []
+            for col in ["A", "B", "C", "D", "E", "F"]:
+                if current_seat_count >= total_seats:
+                    break
+                seat_num = f"{r}{col}"
+                seat_type = "window" if col in ("A", "F") else ("aisle" if col in ("C", "D") else "middle")
+                is_available = seat_num not in occupied_seats
+
+                row_seats.append({
+                    "seat_number": seat_num,
+                    "row": r,
+                    "col": col,
+                    "cabin_class": cabin_class,
+                    "seat_type": seat_type,
+                    "is_available": is_available,
+                })
+                current_seat_count += 1
+
+            seat_map.append({
+                "row": r,
+                "cabin_class": cabin_class,
+                "seats": row_seats,
+            })
+
+        occupied_count = len(occupied_seats)
+        available_count = max(0, total_seats - occupied_count)
+
+        return Response({
+            "flight_id": str(flight.id),
+            "flight_number": flight.flight_number,
+            "aircraft": {
+                "model": flight.aircraft.model if flight.aircraft else "Generic Aircraft",
+                "registration": flight.aircraft.registration if flight.aircraft else "N/A",
+                "seat_capacity": total_seats,
+            },
+            "summary": {
+                "total_seats": total_seats,
+                "occupied_seats": occupied_count,
+                "available_seats": available_count,
+            },
+            "seat_map": seat_map,
+        }, status=status.HTTP_200_OK)

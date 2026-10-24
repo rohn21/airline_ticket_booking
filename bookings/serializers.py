@@ -338,6 +338,9 @@ class BookingCancelSerializer(serializers.Serializer):
         except Flight.DoesNotExist:
             pass
 
+        # Release any assigned seats
+        SeatAssignment.objects.filter(booking=booking).delete()
+
         booking.booking_status = BookingStatus.CANCELLED
         booking.cancelled_at = timezone.now()
         booking.save(update_fields=["booking_status", "updated_at", "cancelled_at"])
@@ -391,6 +394,19 @@ class BookingConfirmSerializer(serializers.Serializer):
         booking.payment_status = PaymentStatus.SUCCESS
         booking.confirmed_at = timezone.now()
         booking.save(update_fields=["booking_status", "payment_status", "confirmed_at", "updated_at"])
+
+        # Confirm or generate SeatAssignment for passengers with pre-selected seat_number
+        for p in booking.passengers.all():
+            if p.seat_number:
+                SeatAssignment.objects.update_or_create(
+                    passenger=p,
+                    flight=booking.flight,
+                    defaults={
+                        "booking": booking,
+                        "seat_number": p.seat_number,
+                        "is_confirmed": True,
+                    },
+                )
 
         # Ensure Payment record exists and is marked SUCCESS
         try:

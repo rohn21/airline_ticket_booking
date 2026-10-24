@@ -218,3 +218,51 @@ class FlightViewTests(BaseTestCase):
         res_delete = self.client.delete(f"/api/v1/flights/{self.flight.id}/")
         self.assertEqual(res_delete.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_flight_seat_map_endpoint(self):
+        """F-V-21 (SeatMap): Public seat map returns aircraft layout, cabin classes, and availability."""
+        from bookings.models import SeatAssignment, Booking, BookingStatus, PaymentStatus, Passenger
+
+        # Create confirmed booking with seat 1A assigned
+        booking = Booking.objects.create(
+            flight=self.flight,
+            fare_rule=self.stack["fare_rule"],
+            contact_email="seatmap@example.com",
+            contact_phone="1234567890",
+            total_passengers=1,
+            booking_status=BookingStatus.CONFIRMED,
+            payment_status=PaymentStatus.SUCCESS,
+        )
+        passenger = Passenger.objects.create(
+            booking=booking,
+            first_name="Alice",
+            last_name="Walker",
+            passenger_type="adult",
+            date_of_birth=datetime.date(1990, 5, 15),
+            seat_number="1A",
+        )
+        SeatAssignment.objects.create(
+            booking=booking,
+            passenger=passenger,
+            flight=self.flight,
+            seat_number="1A",
+            is_confirmed=True,
+        )
+
+        res = self.client.get(f"/api/v1/flights/{self.flight.id}/seat-map/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.data
+
+        self.assertEqual(data["flight_number"], self.flight.flight_number)
+        self.assertIn("aircraft", data)
+        self.assertIn("summary", data)
+        self.assertIn("seat_map", data)
+        self.assertGreaterEqual(data["summary"]["occupied_seats"], 1)
+
+        # Seat 1A should be marked not available (occupied)
+        row1 = next(r for r in data["seat_map"] if r["row"] == 1)
+        seat_1a = next(s for s in row1["seats"] if s["seat_number"] == "1A")
+        self.assertFalse(seat_1a["is_available"])
+        self.assertEqual(seat_1a["cabin_class"], "Business")
+        self.assertEqual(seat_1a["seat_type"], "window")
+
+
