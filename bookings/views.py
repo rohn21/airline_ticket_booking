@@ -17,6 +17,7 @@ from bookings.tasks import (
     generate_ticket_artifact,
 )
 from flights.tasks import refresh_flight_cache
+from notifications.services.realtime_service import RealtimeService
 
 
 def _fetch_booking_for_response(booking_id):
@@ -110,6 +111,8 @@ class BookingViewSet(viewsets.ModelViewSet):
 
         # Re-fetch with all relations pre-loaded — eliminates N+1 on serialisation
         booking = _fetch_booking_for_response(booking.id)
+        RealtimeService.push_booking_event(booking, "booking_created")
+        RealtimeService.push_flight_update(booking.flight, event_name="seats_allocated")
         return Response(
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
             status=status.HTTP_201_CREATED,
@@ -144,6 +147,13 @@ class BookingViewSet(viewsets.ModelViewSet):
             transaction.on_commit(
                 lambda flight_id=booking.flight_id: refresh_flight_cache.delay(flight_id)
             )
+            transaction.on_commit(
+                lambda b=booking: (
+                    RealtimeService.push_booking_event(b, "booking_cancelled"),
+                    RealtimeService.push_flight_update(b.flight, event_name="seats_released"),
+                    RealtimeService.push_seat_map_update(b.flight, event_name="seats_released"),
+                )
+            )
 
         return Response(
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
@@ -167,6 +177,12 @@ class BookingViewSet(viewsets.ModelViewSet):
             )
             transaction.on_commit(
                 lambda flight_id=booking.flight_id: refresh_flight_cache.delay(flight_id)
+            )
+            transaction.on_commit(
+                lambda b=booking: (
+                    RealtimeService.push_booking_event(b, "booking_confirmed"),
+                    RealtimeService.push_flight_update(b.flight, event_name="booking_confirmed"),
+                )
             )
 
         return Response(
@@ -322,6 +338,13 @@ class BookingViewSet(viewsets.ModelViewSet):
             transaction.on_commit(
                 lambda flight_id=booking.flight_id: refresh_flight_cache.delay(flight_id)
             )
+            transaction.on_commit(
+                lambda b=booking: (
+                    RealtimeService.push_booking_event(b, "booking_cancelled"),
+                    RealtimeService.push_flight_update(b.flight, event_name="seats_released"),
+                    RealtimeService.push_seat_map_update(b.flight, event_name="seats_released"),
+                )
+            )
 
         return Response(
             BookingReadSerializer(booking, context=self.get_serializer_context()).data,
@@ -415,6 +438,17 @@ class BookingViewSet(viewsets.ModelViewSet):
             )
 
         updated_booking = _fetch_booking_for_response(booking.id)
+        seat_numbers = [item.get("seat_number", "").strip().upper() for item in seats_data]
+        RealtimeService.push_booking_event(
+            updated_booking,
+            "check_in_completed",
+            extra={"assigned_seats": assigned_seats},
+        )
+        RealtimeService.push_seat_map_update(
+            updated_booking.flight,
+            seats_changed=seat_numbers,
+            event_name="check_in_completed",
+        )
         return Response(
             BookingReadSerializer(updated_booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
@@ -494,6 +528,16 @@ class BookingViewSet(viewsets.ModelViewSet):
             )
 
         updated_booking = _fetch_booking_for_response(booking.id)
+        RealtimeService.push_booking_event(
+            updated_booking,
+            "seat_changed",
+            extra={"new_seat": new_seat},
+        )
+        RealtimeService.push_seat_map_update(
+            updated_booking.flight,
+            seats_changed=[new_seat],
+            event_name="seat_changed",
+        )
         return Response(
             BookingReadSerializer(updated_booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
@@ -606,6 +650,17 @@ class BookingViewSet(viewsets.ModelViewSet):
             )
 
         updated_booking = _fetch_booking_for_response(booking.id)
+        seat_numbers = [item.get("seat_number", "").strip().upper() for item in seats_data]
+        RealtimeService.push_booking_event(
+            updated_booking,
+            "guest_check_in_completed",
+            extra={"assigned_seats": assigned_seats},
+        )
+        RealtimeService.push_seat_map_update(
+            updated_booking.flight,
+            seats_changed=seat_numbers,
+            event_name="guest_check_in_completed",
+        )
         return Response(
             BookingReadSerializer(updated_booking, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,

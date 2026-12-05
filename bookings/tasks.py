@@ -133,6 +133,7 @@ def expire_unpaid_bookings(self):
             if b.booking_status != BookingStatus.HELD:
                 continue
 
+            locked_flight = None
             try:
                 locked_flight = Flight.objects.select_for_update().get(id=b.flight_id)
                 locked_flight.release_seats(b.total_passengers)
@@ -150,6 +151,19 @@ def expire_unpaid_bookings(self):
                 metadata={"expired_at": now.isoformat()},
             )
             expired_count += 1
+            if b.user_id:
+                from notifications.services.realtime_service import RealtimeService
+                transaction.on_commit(
+                    lambda booking=b: RealtimeService.push_booking_event(booking, "booking_expired")
+                )
+            if locked_flight is not None:
+                from notifications.services.realtime_service import RealtimeService
+                transaction.on_commit(
+                    lambda f=locked_flight: (
+                        RealtimeService.push_flight_update(f, event_name="seats_released"),
+                        RealtimeService.push_seat_map_update(f, event_name="seats_released"),
+                    )
+                )
 
     for fid in flight_ids_to_refresh:
         transaction.on_commit(lambda f_id=fid: refresh_flight_cache.delay(f_id))

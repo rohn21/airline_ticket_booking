@@ -60,4 +60,8 @@ class NotificationService:
         from notifications.tasks import send_notification_task
         send_notification_task.delay(str(notification.id))
 
+        if notification.user_id and notification.channel == NotificationChannel.IN_APP:
+            from notifications.services.realtime_service import RealtimeService
+            RealtimeService.push_user_notification(notification)
+
         return notification

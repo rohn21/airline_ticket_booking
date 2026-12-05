@@ -10,6 +10,7 @@ from payments.models import Payment, PaymentStatus, PaymentProvider
 from bookings.models import Booking, BookingStatus, BookingAudit
 from bookings.tasks import send_booking_confirmed_email, generate_ticket_artifact
 from flights.tasks import refresh_flight_cache
+from notifications.services.realtime_service import RealtimeService
 
 
 class PaymentService:
@@ -126,6 +127,12 @@ class PaymentService:
         transaction.on_commit(
             lambda: refresh_flight_cache.delay(booking.flight_id)
         )
+        transaction.on_commit(
+            lambda p=payment, b=booking: (
+                RealtimeService.push_payment_event(p, "payment_success"),
+                RealtimeService.push_booking_event(b, "booking_confirmed"),
+            )
+        )
 
         return payment
 
@@ -161,6 +168,11 @@ class PaymentService:
             note=f"Payment attempt failed: {error_message}",
             metadata={"payment_id": str(payment.id), "error": error_message},
             actor_id=payment.user_id,
+        )
+        transaction.on_commit(
+            lambda p=payment, err=error_message: RealtimeService.push_payment_event(
+                p, "payment_failed", extra={"error": err}
+            )
         )
 
         return payment
@@ -209,6 +221,11 @@ class PaymentService:
             note=f"Refund of {refund_amount} {booking.currency} processed: {reason}",
             metadata={"payment_id": str(successful_payment.id), "refund_amount": str(refund_amount)},
             actor_id=booking.user_id,
+        )
+        transaction.on_commit(
+            lambda p=successful_payment, amt=str(refund_amount): RealtimeService.push_payment_event(
+                p, "payment_refunded", extra={"refund_amount": amt}
+            )
         )
 
         return successful_payment

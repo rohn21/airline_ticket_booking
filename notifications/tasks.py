@@ -35,6 +35,11 @@ def send_notification_task(self, notification_id):
         notification.status = NotificationStatus.SENT
         notification.sent_at = timezone.now()
         notification.save(update_fields=["status", "sent_at", "updated_at"])
+
+        if notification.user_id and notification.channel != NotificationChannel.IN_APP:
+            from notifications.services.realtime_service import RealtimeService
+            RealtimeService.push_user_notification(notification)
+
         logger.info("Successfully sent notification %s", notification_id)
         return {"status": "sent", "notification_id": notification_id}
 

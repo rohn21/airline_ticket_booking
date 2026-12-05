@@ -132,12 +132,13 @@
 
 | Sub-task | Status | Evidence |
 |---|---|---|
-| `config/asgi.py` present | ✅ **EXISTS** | Present in project |
-| Django Channels installed | ❌ **PENDING** | Not in `requirements/base.txt` or `INSTALLED_APPS` |
-| WebSocket consumer for flight updates | ❌ **PENDING** | — |
-| Real-time booking push events | ❌ **PENDING** | — |
+| `config/asgi.py` ProtocolTypeRouter | ✅ **DONE** | `config/asgi.py`: routes HTTP + WebSocket with `AllowedHostsOriginValidator` and `JWTAuthMiddlewareStack` |
+| Django Channels + Redis layer installed | ✅ **DONE** | `requirements/base.txt` (`channels==4.3.2`, `channels-redis==4.3.0`, `daphne==4.2.3`); `CHANNEL_LAYERS` configured in `base.py` and `InMemoryChannelLayer` in `test.py` |
+| JWT WebSocket Auth Middleware & Routing | ✅ **DONE** | `notifications/middleware.py` (`?token=` & `Authorization: Bearer`) + `notifications/routing.py` (`ws/notifications/`, `ws/flights/`, `ws/flights/<uuid:flight_id>/`) |
+| WebSocket consumers (Notifications & Flights) | ✅ **DONE** | `notifications/consumers.py`: `NotificationConsumer` (unread count, `mark_read`, `mark_all_read`, push events) & `FlightConsumer` (live board, per-flight stream, dynamic `subscribe`/`unsubscribe`) |
+| Real-time booking, payment & flight push events | ✅ **DONE** | `notifications/services/realtime_service.py` wired into `NotificationService`, `send_notification_task`, `FlightViewSet`, `BookingViewSet`, `expire_unpaid_bookings`, and `PaymentService` |
 
-**Overall: ❌ Not Started** — ASGI scaffolding exists; Channels not added.
+**Overall: ✅ Complete** — Full ASGI/Channels WebSocket layer with JWT auth, user notification/booking/payment streams, live flight/seat-map updates, and 7 automated WebSocket tests (`notifications/test_websocket.py`).
 
 ---
 
@@ -172,20 +173,14 @@ This was a bonus phase completed between the last handoff and now:
 | **3** | Payments Integration | ✅ **DONE** | 100% | `ac1fb44` |
 | **4** | User Scoping & Guest Lifecycle | ✅ **DONE** | 100% | `ec7272d` |
 | **5** | Operations & Management Commands | ✅ **DONE** | 100% | `faccbf8` |
-| **6** | Test Coverage | ✅ **DONE** | 100% (206/206) | Automated test suite |
+| **6** | Test Coverage | ✅ **DONE** | 100% (214/214) | Automated test suite |
 | **7** | Common Utilities Layer | ✅ **DONE** | 100% | `466403a` |
-| **8** | Check-in & Seat Map | ✅ **DONE** | 100% | Ready to commit |
-| **9** | Real-time WebSocket | ⏳ **Next** | 0% | Scaffolding exists |
+| **8** | Check-in & Seat Map | ✅ **DONE** | 100% | `36c63f8` |
+| **9** | Real-time WebSocket | ✅ **DONE** | 100% | Implemented & verified |
 
 ---
 
 ## 🎯 Recommended Immediate Next Actions
 
-1. **Commit Phase 7 (Common Utilities Layer)**:
-   - Commit `common/`, `config/settings/base.py`, and `pytest.ini` changes using the provided git commands.
-2. **Phase 8 (Check-in & Interactive Seat Map)**:
-   - Implement `GET /api/v1/flights/<id>/seat-map/` returning real-time seat availability by row and class.
-   - Implement seat selection endpoint during check-in creating/updating `SeatAssignment`.
-   - Implement post-booking seat modification endpoint with conflict resolution.
-3. **Phase 9 (Real-time WebSocket & Push Events)**:
-   - Configure Django Channels ASGI layer with WebSocket consumers for live flight status and booking updates.
+1. **Review & Commit Phase 9 (Real-time WebSocket & Push Events)** (and pending `accounts/` public-auth fix).
+2. **Production ASGI Deployment**: Run `docker/entrypoint.sh asgi` (Daphne) alongside Redis for live WebSocket connections in production.

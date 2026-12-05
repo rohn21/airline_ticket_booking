@@ -19,8 +19,11 @@ billiard==4.2.1
 vine==5.1.0  # Required by kombu/celery
 
 # Channels / Async
-asgiref==3.9.0
+asgiref==3.13.0
 async-timeout==5.0.1
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.3
 
 # Social Auth (allauth covers most, consider carefully if using both social-auth-app-django and allauth!)
 # [Usually, pick just one ecosystem – here, assuming allauth only:]

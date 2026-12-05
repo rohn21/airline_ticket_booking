@@ -5,6 +5,7 @@ from rest_framework import permissions, status, viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters import rest_framework as dj_filters
+from notifications.services.realtime_service import RealtimeService
 from flights.models import Airport, Airline, Aircraft, Route, Flight, FareClass, FareRule
 from flights.serializers import (
     AirportSerializer,
@@ -423,6 +424,12 @@ class FlightViewSet(viewsets.ModelViewSet):
                         {"flight_ids": flight_ids}
                     )
                 )
+                transaction.on_commit(
+                    lambda objs=list(instances): [
+                        RealtimeService.push_flight_update(obj, event_name="flight_created")
+                        for obj in objs
+                    ]
+                )
 
             read_serializer = FlightReadSerializer(instances, many=True)
             return Response(read_serializer.data, status=status.HTTP_201_CREATED)
@@ -444,6 +451,11 @@ class FlightViewSet(viewsets.ModelViewSet):
                     flight_id,
                     "FLIGHT_CREATED",
                     {"flight_number": flight_number}
+                )
+            )
+            transaction.on_commit(
+                lambda flight=instance: RealtimeService.push_flight_update(
+                    flight, event_name="flight_created"
                 )
             )
 
@@ -479,12 +491,25 @@ class FlightViewSet(viewsets.ModelViewSet):
                     {"flight_number": flight_number}
                 )
             )
+            transaction.on_commit(
+                lambda flight=instance: RealtimeService.push_flight_update(
+                    flight, event_name="flight_updated"
+                )
+            )
 
         read_serializer = FlightReadSerializer(instance)
         return Response(read_serializer.data, status=status.HTTP_200_OK)
 
     def perform_update(self, serializer):
-        serializer.save()
+        instance = serializer.save()
+        transaction.on_commit(
+            lambda flight_id=instance.id: refresh_flight_cache.delay(flight_id)
+        )
+        transaction.on_commit(
+            lambda flight=instance: RealtimeService.push_flight_update(
+                flight, event_name="flight_updated"
+            )
+        )
 
     def finalize_response_data(self, instance):
         return FlightReadSerializer(instance).data
@@ -522,6 +547,12 @@ class FlightViewSet(viewsets.ModelViewSet):
                     "FLIGHT_BULK_UPDATED",
                     {"flight_ids": flight_ids}
                 )
+            )
+            transaction.on_commit(
+                lambda objs=list(updated_instances): [
+                    RealtimeService.push_flight_update(obj, event_name="flight_updated")
+                    for obj in objs
+                ]
             )
 
         read_serializer = FlightReadSerializer(updated_instances, many=True)
