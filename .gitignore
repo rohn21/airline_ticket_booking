@@ -216,3 +216,7 @@ fixtures/
 fixtures/*.json
 # Seed demo data command
 operations/management/commands/seed_demo_data.py
+
+# Generated media / test ticket PDFs
+config/media/
+media/
