@@ -17,7 +17,7 @@ from datetime import timedelta
 
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 # Quick-start development settings - unsuitable for production
@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'django_celery_beat',
     'django_filters',
     'channels',
+    'drf_spectacular',
 
     'accounts',
     'flights',
@@ -80,6 +81,7 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_PAGINATION_CLASS': 'common.pagination.StandardResultsSetPagination',
     'EXCEPTION_HANDLER': 'common.exceptions.handler.custom_exception_handler',
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'PAGE_SIZE': 10,
 
     'DEFAULT_THROTTLE_CLASSES': [
@@ -93,6 +95,15 @@ REST_FRAMEWORK = {
         'flight_search': '60/minute',
         'booking_creation': '5/minute',
     }
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Airline Booking System API',
+    'DESCRIPTION': 'Modular Django REST & WebSocket backend for airline inventory, bookings, payments, e-tickets, check-in, and real-time notifications.',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'SCHEMA_PATH_PREFIX': r'/api/v[0-9]',
 }
 
 REST_AUTH = {
