@@ -29,6 +29,16 @@ X_FRAME_OPTIONS = "DENY"
 REDIS_BROKER_URL = config('REDIS_BROKER_URL', default='redis://localhost:6379/0')
 REDIS_RESULT_URL = config('REDIS_RESULT_URL', default='redis://localhost:6379/1')
 REDIS_CACHE_URL = config('REDIS_CACHE_URL', default='redis://localhost:6379/2')
+REDIS_CHANNEL_URL = config('REDIS_CHANNEL_URL', default='redis://localhost:6379/3')
+
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [REDIS_CHANNEL_URL],
+        },
+    },
+}
 
 # Celery - Production optimized
 CELERY_BROKER_URL = REDIS_BROKER_URL

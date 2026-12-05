@@ -1,3 +1,5 @@
+import tempfile
+from pathlib import Path
 from .base import *
 
 DEBUG = False
@@ -22,6 +24,8 @@ CHANNEL_LAYERS = {
         "BACKEND": "channels.layers.InMemoryChannelLayer",
     }
 }
+
+MEDIA_ROOT = Path(tempfile.gettempdir()) / "airline_booking_test_media"
 
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
