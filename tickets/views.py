@@ -3,6 +3,8 @@ from django.conf import settings
 from django.http import HttpResponse
 from rest_framework import views, permissions, status
 from rest_framework.response import Response
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from bookings.models import Booking
 from tickets.services.ticket_service import TicketService
 from tickets.services.qr_service import QRService
@@ -11,6 +13,16 @@ from tickets.services.qr_service import QRService
 class TicketDownloadView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        summary="Download E-Ticket PDF",
+        description="Streams the boarding pass / e-ticket PDF for the given PNR.",
+        responses={
+            200: OpenApiResponse(response=OpenApiTypes.BINARY, description="PDF binary file"),
+            403: OpenApiResponse(description="Permission denied"),
+            404: OpenApiResponse(description="Booking not found"),
+        },
+        tags=["Tickets"],
+    )
     def get(self, request, pnr):
         try:
             booking = Booking.objects.select_related(
@@ -50,6 +62,16 @@ class TicketDownloadView(views.APIView):
 class TicketQRView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        summary="Download Boarding QR Code",
+        description="Returns a PNG QR code image encoding the booking PNR.",
+        responses={
+            200: OpenApiResponse(response=OpenApiTypes.BINARY, description="PNG image"),
+            403: OpenApiResponse(description="Permission denied"),
+            404: OpenApiResponse(description="Booking not found"),
+        },
+        tags=["Tickets"],
+    )
     def get(self, request, pnr):
         try:
             booking = Booking.objects.get(pnr__iexact=pnr, is_deleted=False)

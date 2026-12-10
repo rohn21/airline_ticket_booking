@@ -2,6 +2,7 @@ from rest_framework import views, status, permissions
 from rest_framework.response import Response
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 
 from payments.models import Payment, PaymentStatus
 from payments.serializers import (
@@ -9,6 +10,8 @@ from payments.serializers import (
     PaymentCreateOrderSerializer,
     PaymentVerifySerializer,
     PaymentRefundSerializer,
+    PaymentWebhookSerializer,
+    PaymentWebhookResponseSerializer,
 )
 from payments.services import PaymentService
 from bookings.models import Booking
@@ -21,6 +24,17 @@ class PaymentCreateOrderView(views.APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        summary="Create Payment Order",
+        description="Initiates a pending payment order for a booking in HELD status.",
+        request=PaymentCreateOrderSerializer,
+        responses={
+            201: PaymentReadSerializer,
+            400: OpenApiResponse(description="Validation error"),
+            403: OpenApiResponse(description="Permission denied"),
+        },
+        tags=["Payments"],
+    )
     def post(self, request):
         serializer = PaymentCreateOrderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -61,6 +75,16 @@ class PaymentVerifyView(views.APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        summary="Verify & Capture Payment",
+        description="Verifies gateway payment capture, confirms the booking, and triggers ticket issuance.",
+        request=PaymentVerifySerializer,
+        responses={
+            200: PaymentReadSerializer,
+            400: OpenApiResponse(description="Invalid order or capture error"),
+        },
+        tags=["Payments"],
+    )
     def post(self, request):
         serializer = PaymentVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -94,6 +118,16 @@ class PaymentWebhookView(views.APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        summary="Payment Gateway Webhook",
+        description="Processes asynchronous payment gateway callbacks (capture/failure events).",
+        request=PaymentWebhookSerializer,
+        responses={
+            200: PaymentWebhookResponseSerializer,
+            400: OpenApiResponse(description="Missing order_id or invalid event payload"),
+        },
+        tags=["Payments"],
+    )
     def post(self, request):
         data = request.data
         event = data.get("event", "payment.captured")
@@ -129,6 +163,16 @@ class PaymentDetailView(views.APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        summary="Retrieve Payment Detail",
+        description="Returns payment details for the owning user or staff.",
+        responses={
+            200: PaymentReadSerializer,
+            403: OpenApiResponse(description="Permission denied"),
+            404: OpenApiResponse(description="Payment not found"),
+        },
+        tags=["Payments"],
+    )
     def get(self, request, pk):
         payment = get_object_or_404(Payment, id=pk, is_deleted=False)
         if not request.user.is_staff and payment.user != request.user:

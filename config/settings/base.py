@@ -60,7 +60,6 @@ INSTALLED_APPS = [
     'flights',
     'bookings',
     'tickets',
-    'travel_core',
     'payments',
     'notifications',
     'operations',
