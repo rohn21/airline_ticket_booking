@@ -11,6 +11,8 @@ class Airport(BaseModel):
     code = models.CharField(max_length=10, unique=True)  # IATA or ICAO code
     city = models.CharField(max_length=100)
     country = models.CharField(max_length=100)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
     def __str__(self):
         return f"{self.code} - {self.city}, {self.country}"

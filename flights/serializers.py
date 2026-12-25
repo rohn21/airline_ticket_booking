@@ -20,7 +20,7 @@ class AirportBulkListSerializer(serializers.ListSerializer):
         if updated_instances:
             Airport.objects.bulk_update(
                 updated_instances,
-                ["name", "code", "city", "country"]
+                ["name", "code", "city", "country", "latitude", "longitude"]
             )
         return updated_instances
 
@@ -30,7 +30,7 @@ class AirportSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Airport
-        fields = ["id", "name", "code", "city", "country"]
+        fields = ["id", "name", "code", "city", "country", "latitude", "longitude"]
         list_serializer_class = AirportBulkListSerializer
         extra_kwargs = {
             "code": {"validators": []}

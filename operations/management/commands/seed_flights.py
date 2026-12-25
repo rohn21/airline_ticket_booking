@@ -36,17 +36,17 @@ class Command(BaseCommand):
 
             # 1. Airports
             AIRPORT_DATA = [
-                {"code": "DEL", "name": "Indira Gandhi International Airport", "city": "New Delhi", "country": "India"},
-                {"code": "BOM", "name": "Chhatrapati Shivaji Maharaj International Airport", "city": "Mumbai", "country": "India"},
-                {"code": "BLR", "name": "Kempegowda International Airport", "city": "Bengaluru", "country": "India"},
-                {"code": "HYD", "name": "Rajiv Gandhi International Airport", "city": "Hyderabad", "country": "India"},
-                {"code": "MAA", "name": "Chennai International Airport", "city": "Chennai", "country": "India"},
-                {"code": "DXB", "name": "Dubai International Airport", "city": "Dubai", "country": "United Arab Emirates"},
-                {"code": "LHR", "name": "London Heathrow Airport", "city": "London", "country": "United Kingdom"},
+                {"code": "DEL", "name": "Indira Gandhi International Airport", "city": "New Delhi", "country": "India", "latitude": Decimal("28.556200"), "longitude": Decimal("77.100000")},
+                {"code": "BOM", "name": "Chhatrapati Shivaji Maharaj International Airport", "city": "Mumbai", "country": "India", "latitude": Decimal("19.089600"), "longitude": Decimal("72.865600")},
+                {"code": "BLR", "name": "Kempegowda International Airport", "city": "Bengaluru", "country": "India", "latitude": Decimal("13.198600"), "longitude": Decimal("77.706600")},
+                {"code": "HYD", "name": "Rajiv Gandhi International Airport", "city": "Hyderabad", "country": "India", "latitude": Decimal("17.240300"), "longitude": Decimal("78.429400")},
+                {"code": "MAA", "name": "Chennai International Airport", "city": "Chennai", "country": "India", "latitude": Decimal("12.994100"), "longitude": Decimal("80.170900")},
+                {"code": "DXB", "name": "Dubai International Airport", "city": "Dubai", "country": "United Arab Emirates", "latitude": Decimal("25.253200"), "longitude": Decimal("55.365700")},
+                {"code": "LHR", "name": "London Heathrow Airport", "city": "London", "country": "United Kingdom", "latitude": Decimal("51.470000"), "longitude": Decimal("-0.454300")},
             ]
             airports = {}
             for ap in AIRPORT_DATA:
-                obj, _ = Airport.objects.get_or_create(code=ap["code"], defaults=ap)
+                obj, _ = Airport.objects.update_or_create(code=ap["code"], defaults=ap)
                 airports[ap["code"]] = obj
 
             # 2. Airlines
