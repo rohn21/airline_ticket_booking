@@ -66,3 +66,15 @@ class PaymentVerifySerializer(serializers.Serializer):
 
 class PaymentRefundSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, default="Customer cancellation")
+
+
+class PaymentWebhookSerializer(serializers.Serializer):
+    event = serializers.CharField(required=False, default="payment.captured")
+    order_id = serializers.CharField(required=False, allow_blank=True)
+    transaction_id = serializers.CharField(required=False, allow_blank=True)
+    error_message = serializers.CharField(required=False, allow_blank=True)
+    data = serializers.DictField(required=False, default=dict)
+
+
+class PaymentWebhookResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()

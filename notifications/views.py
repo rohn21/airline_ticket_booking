@@ -15,6 +15,8 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ["subject", "body", "reference_type"]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
+            return Notification.objects.none()
         return Notification.objects.filter(
             user=self.request.user,
             is_deleted=False
