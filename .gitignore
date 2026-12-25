@@ -220,3 +220,10 @@ operations/management/commands/seed_demo_data.py
 # Generated media / test ticket PDFs
 config/media/
 media/
+
+# React + Vite frontend build & local env
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+!frontend/src/lib/
+!frontend/src/lib/**
