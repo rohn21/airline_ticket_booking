@@ -212,3 +212,49 @@ class TicketServiceTests(APITestCase, PerformanceTestMixin):
             response2 = self.client.get(url)
             self.assertEqual(response2.status_code, status.HTTP_200_OK)
             self.assertEqual(mock_pdf.call_count, 1, "Second download must reuse saved PDF without regenerating")
+
+    def test_qr_boarding_pass_payload_contains_verify_url(self):
+        """T-15: QR payload embeds direct verification URL for the booking PNR."""
+        payload = QRService.build_boarding_pass_payload(self.booking)
+        self.assertIn(f"/boarding-pass/{self.booking.pnr}", payload)
+
+    def test_ticket_verify_confirmed_public(self):
+        """T-16: Public /verify/ returns verified=True and passenger/flight details for confirmed bookings."""
+        self.client.force_authenticate(user=None)
+        url = reverse("ticket-verify", kwargs={"pnr": self.booking.pnr.lower()})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["verified"])
+        self.assertEqual(response.data["pnr"], self.booking.pnr)
+        self.assertEqual(response.data["flight_number"], self.flight.flight_number)
+        self.assertEqual(response.data["origin"]["code"], "AMD")
+        self.assertEqual(response.data["destination"]["code"], "DEL")
+        self.assertEqual(len(response.data["passengers"]), 1)
+        self.assertEqual(response.data["passengers"][0]["seat_number"], "15B")
+
+    def test_ticket_verify_held_booking_not_verified(self):
+        """T-17: Unconfirmed/held booking returns 200 with verified=False."""
+        held_booking = Booking.objects.create(
+            user=self.user,
+            flight=self.flight,
+            fare_rule=self.fare_rule,
+            booking_status=BookingStatus.HELD,
+            payment_status=PaymentStatus.PENDING,
+            contact_email="held@example.com",
+            contact_phone="+919999999999",
+            total_passengers=1,
+            total_amount=Decimal("3500.00"),
+        )
+        self.client.force_authenticate(user=None)
+        url = reverse("ticket-verify", kwargs={"pnr": held_booking.pnr})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data["verified"])
+        self.assertEqual(response.data["booking_status"], BookingStatus.HELD)
+
+    def test_ticket_verify_not_found(self):
+        """T-18: Unknown PNR returns 404 on public verify endpoint."""
+        self.client.force_authenticate(user=None)
+        url = reverse("ticket-verify", kwargs={"pnr": "NOPE99"})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

@@ -71,7 +71,7 @@ class PDFService:
 
         # 1. Header
         pnr = context.get("pnr", "N/A")
-        qr_bytes = QRService.generate_qr_bytes(pnr)
+        qr_bytes = QRService.generate_qr_bytes(context.get("qr_payload") or pnr)
         qr_image = Image(io.BytesIO(qr_bytes), width=1.1 * inch, height=1.1 * inch)
 
         header_data = [
