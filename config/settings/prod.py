@@ -1,5 +1,5 @@
 from .base import *
-from decouple import config
+from decouple import config, Csv
 
 DEBUG = False
 
@@ -15,6 +15,7 @@ DATABASES = {
 }
 
 # Security hardening
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = config("SECURE_SSL_REDIRECT", default=True, cast=bool)
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
@@ -24,6 +25,12 @@ SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_BROWSER_XSS_FILTER = True
 X_FRAME_OPTIONS = "DENY"
+
+# CORS & CSRF origins (comma-separated in env)
+CORS_ALLOW_ALL_ORIGINS = config("CORS_ALLOW_ALL_ORIGINS", default=False, cast=bool)
+CORS_ALLOWED_ORIGINS = config("CORS_ALLOWED_ORIGINS", default="", cast=Csv())
+CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
+CORS_ALLOW_CREDENTIALS = config("CORS_ALLOW_CREDENTIALS", default=True, cast=bool)
 
 # Redis URLs (use environment variables in production)
 REDIS_BROKER_URL = config('REDIS_BROKER_URL', default='redis://localhost:6379/0')
@@ -92,7 +99,6 @@ CACHES = {
                 "max_connections": 20,
                 "retry_on_timeout": True,
             },
-            "PARSER_CLASS": "redis.connection.HiredisParser",
             "IGNORE_EXCEPTIONS": True,
         },
         "KEY_PREFIX": "django_cache",
